@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.jumaoqaq.toolbox.app"
+    >
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 小更新自动装：拉起系统安装界面需要声明（用户首次要授权「允许安装未知应用」） -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 生成长图要写相册；Android 10 起走 MediaStore，不再需要这个权限 -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
+    <!-- 雨课堂截止提醒：13+ 要运行时申请，31+ 精确闹钟要这个声明（用户可在系统设置关掉，
+         关掉时回退非精确闹钟，见 YktReminder） -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+
+    <application
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:theme="@style/AppTheme"
+        android:hardwareAccelerated="true"
+        android:supportsRtl="true">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- 截止提醒的闹钟到点：发通知。exported=false，只有本 App 的闹钟进得来 -->
+        <receiver
+            android:name=".YktReminderReceiver"
+            android:exported="false" />
+
+        <!-- 课本 PDF：App 内下载后用它把文件分享给阅读器 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="dev.jumaoqaq.toolbox.app.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+    </application>
+</manifest>
