@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"><link rel="icon" type="image/png" href="images/icon192.png">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>管理后台</title><link rel="preconnect" href="https://teacher-rating-api.pages.dev" crossorigin>
+<style>
+:root{--bg:#f0f4f8;--card:#fff;--text:#2d3748;--primary:#2b6cb0;--border:#e2e8f0;--muted:#718096;--ok:#38a169;--bad:#c53030;--warn:#dd6b20}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Segoe UI','Microsoft YaHei',sans-serif;background:var(--bg);color:var(--text)}
+header{background:#2d3748;color:#fff;padding:12px 20px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+header h1{font-size:17px}
+main{max-width:1000px;margin:0 auto;padding:18px 14px 60px}
+.card{background:#fff;border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:14px}
+input,textarea{font-family:inherit;font-size:14px;padding:9px 11px;border:1px solid var(--border);border-radius:8px;width:100%;outline:none}
+button{font-family:inherit;font-size:13px;padding:7px 13px;border:none;border-radius:7px;cursor:pointer;transition:.15s}
+.b{background:var(--primary);color:#fff;font-weight:600}
+.b:hover{background:#2c5282}
+.g{background:#edf2f7;color:#4a5568}
+.g:hover{background:#e2e8f0}
+.ok{background:#c6f6d5;color:#22543d}
+.ok:hover{background:#9ae6b4}
+.no{background:#fed7d7;color:#742a2a}
+.no:hover{background:#feb2b2}
+.tabs{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
+.tabs button{background:#fff;border:1px solid var(--border);color:#4a5568;font-weight:600}
+.tabs button.on{background:var(--primary);border-color:var(--primary);color:#fff}
+.subtabs{margin:-6px 0 12px}
+.subtabs button{font-size:12px;padding:5px 11px;font-weight:500}
+.stat{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.stat div{background:#fff;border:1px solid var(--border);border-radius:10px;padding:10px 16px;font-size:13px}
+.stat b{font-size:18px;color:var(--primary);margin-left:4px}
+.item{border-bottom:1px dashed var(--border);padding:12px 0}
+.item:last-child{border-bottom:none}
+.item .top{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+.item .who{color:var(--primary);font-weight:600}
+.item p{margin:7px 0;font-size:14px;line-height:1.7;white-space:pre-wrap;word-break:break-word}
+.item .acts{display:flex;gap:7px;flex-wrap:wrap}
+.empty{color:var(--muted);text-align:center;padding:26px 0;font-size:14px}
+.err{color:var(--bad);font-size:13px;margin-top:8px}
+#toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);background:#2d3748;color:#fff;padding:10px 18px;border-radius:22px;font-size:14px;opacity:0;transition:.3s;z-index:200}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+.hide{display:none}
+.tag{font-size:11px;padding:2px 7px;border-radius:9px;background:#ebf8ff;color:#2b6cb0;margin-left:6px}
+.tag.bad{background:#fed7d7;color:#742a2a}
+</style>
+</head>
+<body>
+<header>
+  <h1>🛡️ 管理后台</h1>
+  <div style="display:flex;gap:8px;align-items:center">
+    <button class="g" id="btnRefresh">刷新</button>
+    <button class="g" id="btnLogout">换口令</button>
+  </div>
+</header>
+<main>
+  <div class="card" id="loginBox">
+    <label style="font-size:13px;color:var(--muted);display:block;margin-bottom:8px">管理员口令（ADMIN_TOKEN）</label>
+    <div style="display:flex;gap:8px">
+      <input id="tokenInput" type="password" placeholder="粘贴你的 ADMIN_TOKEN">
+      <button class="b" id="btnToken">进入</button>
+    </div>
+    <div class="err" id="loginErr"></div>
+    <div style="font-size:12px;color:var(--muted);margin-top:10px;line-height:1.7">
+      口令只保存在这台设备的浏览器里，不会上传到任何地方。换设备要重新输入。
+    </div>
+  </div>
+
+  <div id="panel" class="hide">
+    <div class="stat" id="stats"></div>
+    <div class="tabs" id="mainTabs">
+      <button data-tab="reviews" class="on">评价管理</button>
+      <button data-tab="teachers">老师管理</button>
+      <button data-tab="users">用户与封禁</button>
+      <button data-tab="reports">举报</button>
+    </div>
+    <div class="tabs subtabs hide" id="subTabs"></div>
+    <div class="card" id="list"></div>
+  </div>
+</main>
+<div id="toast"></div>
+
+<script>
+var API = 'https://teacher-rating-api.pages.dev';
+/* ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ */
+
+var TKEY = 'tr_admin_token';
+var state = { tab: 'reviews', sub: { reviews: 'approved', teachers: 'approved' } };
+
+var STATUS_LABEL = { approved: '已发布', pending: '待审', rejected: '已下架' };
+var EMPTY_REVIEW = {
+  approved: '还没有已发布的评价',
+  pending: '没有待审评价（现在提交即发布，一般不会有）',
+  rejected: '没有已下架的评价'
+};
+var EMPTY_TEACHER = {
+  approved: '还没有老师',
+  pending: '没有待审老师（现在添加即发布，一般不会有）',
+  rejected: '没有已下架的老师'
+};
+
+function $(id) { return document.getElementById(id); }
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+function getToken() { try { return localStorage.getItem(TKEY) || ''; } catch (e) { return ''; } }
+function setToken(t) { try { t ? localStorage.setItem(TKEY, t) : localStorage.removeItem(TKEY); } catch (e) {} }
+
+function toast(m) {
+  var el = $('toast'); el.textContent = m; el.classList.add('show');
+  clearTimeout(el._t); el._t = setTimeout(function () { el.classList.remove('show'); }, 2400);
+}
+
+function api(path, opts) {
+  opts = opts || {};
+  return fetch(API.replace(/\/+$/, '') + path, {
+    method: opts.method || 'GET',
+    headers: { 'content-type': 'application/json', 'x-admin-token': getToken() },
+    body: opts.body ? JSON.stringify(opts.body) : undefined
+  }).then(function (r) {
+    return r.json().catch(function () { return {}; }).then(function (d) {
+      if (!r.ok) throw new Error(d.message || ('请求失败 ' + r.status));
+      return d;
+    });
+  });
+}
+
+function fmt(ms) {
+  if (!ms) return '-';
+  var d = new Date(ms);
+  function p(n) { return n < 10 ? '0' + n : '' + n; }
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+
+function cnt(arr) {
+  var n = (arr || []).length;
+  return n >= 200 ? '200+' : String(n);
+}
+
+function loadStats() {
+  return Promise.all([
+    api('/api/admin/overview').catch(function () { return {}; }),
+    api('/api/admin/reviews?status=approved').catch(function () { return { reviews: [] }; }),
+    api('/api/admin/teachers?status=approved').catch(function () { return { teachers: [] }; }),
+    api('/api/admin/users').catch(function () { return { users: [] }; })
+  ]).then(function (r) {
+    var ov = r[0] || {};
+    $('stats').innerHTML =
+      '<div>已发布评价<b>' + cnt(r[1] && r[1].reviews) + '</b></div>' +
+      '<div>老师<b>' + cnt(r[2] && r[2].teachers) + '</b></div>' +
+      '<div>注册用户<b>' + cnt(r[3] && r[3].users) + '</b></div>' +
+      '<div>未处理举报<b>' + (ov.open_reports || 0) + '</b></div>';
+    // 待审数量挂在页签上，没有则不显示
+    Array.prototype.forEach.call($('mainTabs').querySelectorAll('button'), function (b) {
+      var k = b.getAttribute('data-tab');
+      var base = { reviews: '评价管理', teachers: '老师管理', users: '用户与封禁', reports: '举报' }[k] || k;
+      var n = 0;
+      if (k === 'reviews') n = ov.pending_reviews || 0;
+      else if (k === 'teachers') n = ov.pending_teachers || 0;
+      else if (k === 'users') n = ov.pending_users || 0;
+      else n = ov.open_reports || 0;
+      b.textContent = base + (n ? ' (' + n + ')' : '');
+    });
+  });
+}
+
+function subOf(tab) { return state.sub[tab] || 'approved'; }
+
+function renderSubTabs() {
+  var box = $('subTabs');
+  if (state.tab !== 'reviews' && state.tab !== 'teachers') {
+    box.classList.add('hide');
+    box.innerHTML = '';
+    return;
+  }
+  box.classList.remove('hide');
+  var cur = subOf(state.tab);
+  box.innerHTML = ['approved', 'pending', 'rejected'].map(function (s) {
+    return '<button data-sub="' + s + '"' + (s === cur ? ' class="on"' : '') + '>' + STATUS_LABEL[s] + '</button>';
+  }).join('');
+  Array.prototype.forEach.call(box.querySelectorAll('[data-sub]'), function (b) {
+    b.onclick = function () {
+      state.sub[state.tab] = b.getAttribute('data-sub');
+      renderSubTabs();
+      loadList();
+    };
+  });
+}
+
+function loadList() {
+  var list = $('list');
+  list.innerHTML = '<div class="empty">加载中…</div>';
+  renderSubTabs();
+  if (state.tab === 'reviews') {
+    var st = subOf('reviews');
+    api('/api/admin/reviews?status=' + st).then(function (d) {
+      var rs = d.reviews || [];
+      list.innerHTML = rs.length ? rs.map(function (r) {
+        var s = r.status || st;
+        var acts = '';
+        if (s === 'pending') {
+          acts = '<button class="ok" data-act="approve" data-id="' + r.id + '">通过</button>' +
+            '<button class="no" data-act="reject" data-id="' + r.id + '">拒绝</button>';
+        } else if (s === 'rejected') {
+          acts = '<button class="ok" data-act="approve" data-id="' + r.id + '">恢复显示</button>';
+        } else {
+          acts = '<button class="g" data-act="reject" data-id="' + r.id + '">下架</button>';
+        }
+        acts += '<button class="no" data-act="delete" data-id="' + r.id + '">删除</button>';
+        return '<div class="item"><div class="top"><span><span class="who">' + esc(r.nickname) + '</span>' +
+          ' → ' + esc(r.teacher_name) + '<span class="tag' + (s === 'rejected' ? ' bad' : '') + '">' +
+          esc(STATUS_LABEL[s] || s) + '</span></span>' +
+          '<span>' + esc(r.sid_tail) + ' 尾号 · ' + fmt(r.created_at) + '</span></div>' +
+          '<p>' + esc(r.body) + '</p>' +
+          '<div class="top" style="margin-bottom:7px">真实姓名：' + (r.realname ? esc(r.realname) : '未填') + '</div>' +
+          '<div class="acts">' + acts + '</div></div>';
+      }).join('') : '<div class="empty">' + EMPTY_REVIEW[st] + '</div>';
+      bindReviewActs();
+    }).catch(showErr);
+  } else if (state.tab === 'teachers') {
+    var st2 = subOf('teachers');
+    api('/api/admin/teachers?status=' + st2).then(function (d) {
+      var ts = d.teachers || [];
+      var note = '<div style="font-size:12px;color:var(--muted);margin:-2px 0 10px">下架只隐藏，不删数据；重新上架点「恢复显示」。</div>';
+      list.innerHTML = (ts.length ? note + ts.map(function (t) {
+        var s = t.status || st2;
+        var acts = '';
+        if (s === 'pending') {
+          acts = '<button class="ok" data-tact="approve" data-id="' + t.id + '">通过</button>' +
+            '<button class="no" data-tact="reject" data-id="' + t.id + '">拒绝</button>';
+        } else if (s === 'rejected') {
+          acts = '<button class="ok" data-tact="approve" data-id="' + t.id + '">恢复显示</button>';
+        } else {
+          acts = '<button class="g" data-tact="reject" data-id="' + t.id + '">下架</button>';
+        }
+        return '<div class="item"><div class="top"><span class="who">' + esc(t.name) +
+          '<span class="tag' + (s === 'rejected' ? ' bad' : '') + '">' + esc(STATUS_LABEL[s] || s) + '</span></span>' +
+          '<span>' + esc(t.subject || '未填科目') + ' · ' + fmt(t.created_at) + '</span></div>' +
+          '<div class="acts">' + acts + '</div></div>';
+      }).join('') : '<div class="empty">' + EMPTY_TEACHER[st2] + '</div>');
+      bindTeacherActs();
+    }).catch(showErr);
+  } else if (state.tab === 'users') {
+    api('/api/admin/users').then(function (d) {
+      var us = d.users || [];
+      list.innerHTML = us.length ? us.map(function (u) {
+        var banned = u.status === 'banned';
+        return '<div class="item"><div class="top"><span class="who">' + esc(u.nickname) +
+          '<span class="tag' + (banned ? ' bad' : '') + '">' + esc(u.status) + '</span></span>' +
+          '<span>' + esc(u.sid_tail) + ' 尾号 · ' + fmt(u.created_at) + '</span></div>' +
+          '<div class="top" style="margin:4px 0 7px">真实姓名：' + (u.realname ? esc(u.realname) : '未填') +
+          (banned && u.ban_until ? ' · 解封时间 ' + fmt(u.ban_until) : (banned ? ' · 永久' : '')) +
+          (u.ban_reason ? ' · 原因：' + esc(u.ban_reason) : '') + '</div>' +
+          '<div class="acts">' +
+          (u.status === 'pending' ? '<button class="ok" data-uact="activate" data-id="' + u.id + '">通过审核</button>' : '') +
+          (banned ? '<button class="g" data-uact="unban" data-id="' + u.id + '">解除限制</button>' :
+            '<button class="no" data-uact="ban" data-id="' + u.id + '">限制账号</button>') +
+          '</div></div>';
+      }).join('') : '<div class="empty">还没有用户</div>';
+      bindUserActs();
+    }).catch(showErr);
+  } else {
+    api('/api/admin/reports').then(function (d) {
+      var rs = d.reports || [];
+      var note = '<div style="font-size:12px;color:var(--muted);margin:-2px 0 10px">这里只读。标记「处理完」请到老师评价页 → 举报箱（需管理员账号登录）。</div>';
+      list.innerHTML = rs.length ? note + rs.map(function (r) {
+        return '<div class="item"><div class="top"><span class="who">' + esc(r.teacher_name || '') + '</span>' +
+          '<span>' + fmt(r.created_at) + '</span></div>' +
+          '<p>' + esc(r.review_body || '（评价已删除）') + '</p>' +
+          '<div class="top">举报理由：' + esc(r.reason || '未填') + '</div></div>';
+      }).join('') : '<div class="empty">没有待处理举报</div>';
+    }).catch(showErr);
+  }
+}
+
+function showErr(e) {
+  $('list').innerHTML = '<div class="empty">' + esc(e.message) + '</div>';
+}
+
+function bindReviewActs() {
+  Array.prototype.forEach.call($('list').querySelectorAll('[data-act]'), function (b) {
+    b.onclick = function () {
+      var act = b.getAttribute('data-act'), id = Number(b.getAttribute('data-id'));
+      if (act === 'delete' && !confirm('直接删除这条评价？无法恢复。')) return;
+      if (act === 'reject' && !confirm('下架后学生在页面上看不到这条评价，数据保留、可随时恢复。确定？')) return;
+      api('/api/admin/review', { method: 'POST', body: { id: id, action: act } }).then(function () {
+        toast('已' + ({ approve: '通过', reject: '下架', delete: '删除' }[act]));
+        loadList(); loadStats();
+      }).catch(function (e) { toast(e.message); });
+    };
+  });
+}
+
+function bindTeacherActs() {
+  Array.prototype.forEach.call($('list').querySelectorAll('[data-tact]'), function (b) {
+    b.onclick = function () {
+      var act = b.getAttribute('data-tact'), id = Number(b.getAttribute('data-id'));
+      if (act === 'reject' && !confirm('下架后学生看不到这位老师和它下面的评价（数据保留），确定？')) return;
+      api('/api/admin/teacher', { method: 'POST', body: { id: id, action: act } }).then(function () {
+        toast('已' + ({ approve: '通过', reject: '下架' }[act]));
+        loadList(); loadStats();
+      }).catch(function (e) { toast(e.message); });
+    };
+  });
+}
+
+function bindUserActs() {
+  Array.prototype.forEach.call($('list').querySelectorAll('[data-uact]'), function (b) {
+    b.onclick = function () {
+      var act = b.getAttribute('data-uact'), id = Number(b.getAttribute('data-id'));
+      var body = { id: id, action: act };
+      if (act === 'ban') {
+        var days = prompt('限制多少天？（填 0 = 永久）', '7');
+        if (days === null) return;
+        var reason = prompt('原因（自己看得懂就行，可选）', '');
+        body.days = Number(days) || 0;
+        body.reason = reason || '';
+        if (!confirm('确定限制这个账号？')) return;
+      }
+      api('/api/admin/user', { method: 'POST', body: body }).then(function () {
+        toast('已处理');
+        loadList(); loadStats();
+      }).catch(function (e) { toast(e.message); });
+    };
+  });
+}
+
+function enter() {
+  var t = $('tokenInput').value.trim();
+  if (!t) { $('loginErr').textContent = '先填口令'; return; }
+  setToken(t);
+  api('/api/admin/overview').then(function () {
+    $('loginBox').classList.add('hide');
+    $('panel').classList.remove('hide');
+    loadStats();
+    loadList();
+  }).catch(function (e) {
+    setToken('');
+    $('loginErr').textContent = '口令不对：' + e.message;
+  });
+}
+
+Array.prototype.forEach.call($('mainTabs').querySelectorAll('button'), function (b) {
+  b.onclick = function () {
+    Array.prototype.forEach.call($('mainTabs').querySelectorAll('button'), function (x) { x.classList.remove('on'); });
+    b.classList.add('on');
+    state.tab = b.getAttribute('data-tab');
+    loadList();
+  };
+});
+
+$('btnToken').onclick = enter;
+$('tokenInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') enter(); });
+$('btnRefresh').onclick = function () { loadStats(); loadList(); };
+$('btnLogout').onclick = function () {
+  setToken('');
+  $('panel').classList.add('hide');
+  $('loginBox').classList.remove('hide');
+  $('tokenInput').value = '';
+};
+
+if (getToken()) {
+  api('/api/admin/overview').then(function () {
+    $('loginBox').classList.add('hide');
+    $('panel').classList.remove('hide');
+    loadStats();
+    loadList();
+  }).catch(function () { setToken(''); });
+}
+</script>
+</body>
+</html>
